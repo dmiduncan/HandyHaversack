@@ -132,7 +132,8 @@ export async function quickCompleteMedia(mediaId, userId, totalUnits) {
             status:              MediaStatus.COMPLETED,
             current_units:       totalUnits,
             percentage_complete: 100,
-            date_started:        '2000-01-01'
+            date_started:        '2000-01-01',
+            date_finished:       new Date().toISOString().split('T')[0]
         }])
         .select()
         .single();
