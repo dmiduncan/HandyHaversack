@@ -122,6 +122,7 @@
             font-size: 0.78em;
         }
         .view-year[hidden] { display: none; }
+        .year-review-link[hidden] { display: none; }
         .year-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -363,6 +364,9 @@
         </div>
         <select id="year-select" class="view-year" hidden></select>
         <select id="month-select" class="view-month"></select>
+        <button type="button" class="button button--primary year-review-link" id="year-review-link" hidden>
+            Your Year in Media
+        </button>
     </div>
     <div class="trends-grid" id="trends-grid" style="display:none;">
 
@@ -486,6 +490,7 @@
     const trendsGrid = document.getElementById("trends-grid");
     const yearSelectEl = document.getElementById("year-select");
     const monthSelectEl = document.getElementById("month-select");
+    const yearReviewLinkEl = document.getElementById("year-review-link");
     const periodYearBtn = document.getElementById("period-year-btn");
     const periodMonthBtn = document.getElementById("period-month-btn");
     const scopePieLabelEl = document.getElementById("scope-pie-label");
@@ -514,6 +519,7 @@
         monthIndex: currentMonthIndex,
         year: currentYear
     };
+    const requestedYear = Number(new URLSearchParams(window.location.search).get("year"));
 
     // Collapsible toggle
     monthlyCompletedListLabelEl.addEventListener("click", () => {
@@ -663,6 +669,16 @@
         return new Date(targetYear, monthIndex + 1, 0).getDate();
     }
 
+    function parseCompletionDate(value) {
+        if (!value) return null;
+        const datePart = String(value).slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+            const [year, month, day] = datePart.split("-").map(Number);
+            return new Date(year, month - 1, day, 12);
+        }
+        return new Date(value);
+    }
+
     function renderScopeLabels() {
         if (viewState.period === "year") {
             scopePieLabelEl.textContent = String(viewState.year);
@@ -744,9 +760,10 @@
 
         for (const row of completedRows) {
             const mediaType = normalizeType(row.lu_media?.media_type);
-            if (!mediaType || !row.date_finished) continue;
-            // date finished isn't stored in timestampz and we force Z on for parsing.
-            const d = new Date(row.date_finished.endsWith("Z") ? row.date_finished : row.date_finished + "Z");
+            const completionDate = row.date_finished;
+            if (!mediaType || !completionDate) continue;
+            const d = parseCompletionDate(completionDate);
+            if (!d || Number.isNaN(d.getTime())) continue;
             if (d.getFullYear() !== targetYear) continue;
             const monthIndex = d.getMonth();
             const dayIndex = d.getDate() - 1;
@@ -755,7 +772,7 @@
             completedItemsByMonth[monthIndex].push({
                 title: row.lu_media?.title || "Untitled",
                 mediaType,
-                date: row.date_finished,
+                date: completionDate,
                 coverArtUrl: row.lu_media?.cover_art_url || null
             });
             if (completedByDay[mediaType][monthIndex][dayIndex] !== undefined) {
@@ -779,7 +796,7 @@
         }
 
         completedItemsByMonth.forEach(items => {
-            items.sort((a, b) => new Date(b.date) - new Date(a.date));
+            items.sort((a, b) => parseCompletionDate(b.date) - parseCompletionDate(a.date));
         });
 
         return { totalsCompleted, totalsUnits, unitsByMonth, completedByMonth, unitsByDay, completedByDay, completedItemsByMonth };
@@ -953,7 +970,7 @@
                         <div class="completed-list__left">
                             <div class="completed-list__title">${item.title}</div>
                             <div class="completed-list__meta">${labels[item.mediaType]}</div>
-                            <div class="completed-list__date">${new Date(item.date).toLocaleDateString()}</div>
+                            <div class="completed-list__date">${parseCompletionDate(item.date).toLocaleDateString()}</div>
                         </div>
                     </li>
                 `).join("")
@@ -980,7 +997,12 @@
             periodMonthBtn.classList.toggle("active", monthMode);
             yearSelectEl.hidden = monthMode;
             monthSelectEl.hidden = !monthMode;
+            yearReviewLinkEl.hidden = monthMode;
         }
+
+        yearReviewLinkEl.addEventListener("click", () => {
+            window.location.href = `year-in-review.html?year=${viewState.year}`;
+        });
 
         periodYearBtn.addEventListener("click", () => {
             viewState.period = "year";
@@ -1052,12 +1074,16 @@
         const journalRows = journalRes.data || [];
         const years = new Set([currentYear]);
         completedRows.forEach(row => {
-            if (row.date_finished) years.add(new Date(row.date_finished.endsWith("Z") ? row.date_finished : row.date_finished + "Z").getFullYear());
+            const date = parseCompletionDate(row.date_finished);
+            if (date && !Number.isNaN(date.getTime())) years.add(date.getFullYear());
         });
         journalRows.forEach(row => {
             if (row.date_created) years.add(new Date(row.date_created).getFullYear());
         });
         const availableYears = [...years].sort((a, b) => b - a);
+        const selectedYear = availableYears.includes(requestedYear) ? requestedYear : currentYear;
+        viewState.year = selectedYear;
+        if (availableYears.includes(requestedYear)) viewState.period = "year";
         const getAggregates = () => buildAggregates(viewState.year, completedRows, journalRows);
 
         statusEl.style.display = "none";
